@@ -1,0 +1,1287 @@
+openapi: 3.1.0
+info:
+  title: Coinflow API
+  version: "1.0.0"
+  description: |
+    Coinflow's fiat ↔ crypto payment infrastructure API. Accept card/bank
+    payments that settle in stablecoins (Checkout), convert crypto balances
+    to fiat payouts (Payouts), and quote/execute fiat↔stablecoin conversions
+    (Onramp/Offramp).
+  contact:
+    name: Coinflow Developer Support
+    url: https://docs.coinflow.cash
+    email: developers@coinflow.cash
+  license:
+    name: Proprietary
+servers:
+  - url: https://api.coinflow.cash
+    description: Production
+  - url: https://api-sandbox.coinflow.cash
+    description: Sandbox
+
+tags:
+  - name: Checkout
+    description: Accept card/bank payments that settle in USDC.
+  - name: Payouts
+    description: Convert crypto balances to fiat, delivered to bank or debit card.
+  - name: Onramp
+    description: Convert fiat to stablecoins.
+  - name: Offramp
+    description: Convert stablecoins to fiat.
+  - name: Webhooks
+    description: Register endpoints to receive asynchronous event notifications.
+  - name: Health
+    description: Service health and status.
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /v1/health:
+    get:
+      tags: [Health]
+      summary: Get service health
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Service is healthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: ok
+                version: "1.0.0"
+                latency_ms: 0.42
+                timestamp: "2026-06-10T12:00:00Z"
+
+  /v1/checkout/sessions:
+    post:
+      tags: [Checkout]
+      summary: Create a checkout session
+      operationId: createCheckoutSession
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCheckoutSessionRequest'
+            example:
+              amount: 5000
+              currency: USD
+              settlement:
+                chain: solana
+                currency: USDC
+                wallet_address: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+              customer_email: "customer@example.com"
+              success_url: "https://merchant.example/success"
+              cancel_url: "https://merchant.example/cancel"
+              metadata:
+                order_id: "order_12345"
+      responses:
+        "201":
+          description: Checkout session created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+              example:
+                id: "cs_3f2e1a0b9c8d7e6f"
+                object: checkout.session
+                status: requires_payment
+                amount: 5000
+                currency: USD
+                settlement:
+                  chain: solana
+                  currency: USDC
+                  wallet_address: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+                customer_email: "customer@example.com"
+                hosted_checkout_url: "https://checkout.coinflow.cash/c/cs_3f2e1a0b9c8d7e6f"
+                success_url: "https://merchant.example/success"
+                cancel_url: "https://merchant.example/cancel"
+                metadata:
+                  order_id: "order_12345"
+                created_at: "2026-06-10T12:00:00Z"
+                expires_at: "2026-06-10T12:30:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/checkout/sessions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CheckoutSessionId'
+    get:
+      tags: [Checkout]
+      summary: Retrieve a checkout session
+      operationId: getCheckoutSession
+      responses:
+        "200":
+          description: The checkout session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      tags: [Checkout]
+      summary: Cancel a checkout session
+      operationId: cancelCheckoutSession
+      responses:
+        "200":
+          description: The canceled checkout session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+              example:
+                id: "cs_3f2e1a0b9c8d7e6f"
+                object: checkout.session
+                status: canceled
+                amount: 5000
+                currency: USD
+                settlement:
+                  chain: solana
+                  currency: USDC
+                  wallet_address: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+                hosted_checkout_url: "https://checkout.coinflow.cash/c/cs_3f2e1a0b9c8d7e6f"
+                success_url: "https://merchant.example/success"
+                cancel_url: "https://merchant.example/cancel"
+                metadata: {}
+                created_at: "2026-06-10T12:00:00Z"
+                expires_at: "2026-06-10T12:30:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/payouts:
+    post:
+      tags: [Payouts]
+      summary: Initiate a payout
+      operationId: createPayout
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePayoutRequest'
+            example:
+              amount: 100000
+              source_currency: USDC
+              source_chain: solana
+              destination_currency: USD
+              destination:
+                type: bank_account
+                account_holder_name: "Jane Doe"
+                account_number: "000123456789"
+                routing_number: "021000021"
+                country: "US"
+              metadata:
+                payout_reason: "weekly_settlement"
+      responses:
+        "201":
+          description: Payout initiated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payout'
+              example:
+                id: "po_7a8b9c0d1e2f3a4b"
+                object: payout
+                status: pending
+                amount: 100000
+                source_currency: USDC
+                source_chain: solana
+                destination_currency: USD
+                destination:
+                  type: bank_account
+                  account_holder_name: "Jane Doe"
+                  account_number: "000123456789"
+                  routing_number: "021000021"
+                  country: "US"
+                metadata:
+                  payout_reason: "weekly_settlement"
+                created_at: "2026-06-10T12:00:00Z"
+                updated_at: "2026-06-10T12:00:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "402":
+          $ref: '#/components/responses/InsufficientFunds'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+    get:
+      tags: [Payouts]
+      summary: List payouts
+      operationId: listPayouts
+      parameters:
+        - $ref: '#/components/parameters/PaginationLimit'
+        - $ref: '#/components/parameters/PaginationCursor'
+      responses:
+        "200":
+          description: A page of payouts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutList'
+              example:
+                data:
+                  - id: "po_7a8b9c0d1e2f3a4b"
+                    object: payout
+                    status: completed
+                    amount: 100000
+                    source_currency: USDC
+                    source_chain: solana
+                    destination_currency: USD
+                    destination:
+                      type: bank_account
+                      account_holder_name: "Jane Doe"
+                      account_number: "000123456789"
+                      routing_number: "021000021"
+                      country: "US"
+                    metadata: {}
+                    created_at: "2026-06-10T12:00:00Z"
+                    updated_at: "2026-06-10T12:05:00Z"
+                has_more: false
+                next_cursor: null
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/payouts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PayoutId'
+    get:
+      tags: [Payouts]
+      summary: Retrieve a payout
+      operationId: getPayout
+      responses:
+        "200":
+          description: The payout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payout'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/onramp/quotes:
+    post:
+      tags: [Onramp]
+      summary: Create an onramp quote (fiat → stablecoin)
+      operationId: createOnrampQuote
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnrampQuoteRequest'
+            example:
+              source_amount: 10000
+              source_currency: USD
+              destination_currency: USDC
+              destination_chain: solana
+      responses:
+        "201":
+          description: Quote created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              example:
+                id: "qte_1a2b3c4d5e6f7a8b"
+                object: quote
+                type: onramp
+                source_amount: 10000
+                source_currency: USD
+                destination_amount: 9950
+                destination_currency: USDC
+                exchange_rate: 1.0
+                fee_amount: 50
+                fee_currency: USD
+                expires_at: "2026-06-10T12:00:30Z"
+                created_at: "2026-06-10T12:00:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/UnsupportedCurrencyPair'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/onramp/execute:
+    post:
+      tags: [Onramp]
+      summary: Execute a quoted onramp
+      operationId: executeOnramp
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnrampExecuteRequest'
+            example:
+              quote_id: "qte_1a2b3c4d5e6f7a8b"
+              destination_wallet:
+                chain: solana
+                address: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+              payment_method:
+                type: card
+                token: "tok_visa"
+      responses:
+        "201":
+          description: Onramp order created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RampOrder'
+              example:
+                id: "ord_2b3c4d5e6f7a8b9c"
+                object: onramp_order
+                status: pending
+                quote_id: "qte_1a2b3c4d5e6f7a8b"
+                source_amount: 10000
+                source_currency: USD
+                destination_amount: 9950
+                destination_currency: USDC
+                created_at: "2026-06-10T12:00:05Z"
+                updated_at: "2026-06-10T12:00:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/QuoteExpired'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/offramp/quotes:
+    post:
+      tags: [Offramp]
+      summary: Create an offramp quote (stablecoin → fiat)
+      operationId: createOfframpQuote
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfframpQuoteRequest'
+            example:
+              source_amount: 10000
+              source_currency: USDC
+              source_chain: solana
+              destination_currency: USD
+      responses:
+        "201":
+          description: Quote created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              example:
+                id: "qte_9a8b7c6d5e4f3a2b"
+                object: quote
+                type: offramp
+                source_amount: 10000
+                source_currency: USDC
+                destination_amount: 9950
+                destination_currency: USD
+                exchange_rate: 1.0
+                fee_amount: 50
+                fee_currency: USDC
+                expires_at: "2026-06-10T12:00:30Z"
+                created_at: "2026-06-10T12:00:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/UnsupportedCurrencyPair'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/offramp/execute:
+    post:
+      tags: [Offramp]
+      summary: Execute a quoted offramp
+      operationId: executeOfframp
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfframpExecuteRequest'
+            example:
+              quote_id: "qte_9a8b7c6d5e4f3a2b"
+              source_wallet:
+                chain: solana
+                address: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+              destination:
+                type: bank_account
+                token: "btok_abc123"
+      responses:
+        "201":
+          description: Offramp order created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RampOrder'
+              example:
+                id: "ord_3c4d5e6f7a8b9c0d"
+                object: offramp_order
+                status: pending
+                quote_id: "qte_9a8b7c6d5e4f3a2b"
+                source_amount: 10000
+                source_currency: USDC
+                destination_amount: 9950
+                destination_currency: USD
+                created_at: "2026-06-10T12:00:05Z"
+                updated_at: "2026-06-10T12:00:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/QuoteExpired'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/webhooks:
+    post:
+      tags: [Webhooks]
+      summary: Register a webhook endpoint
+      operationId: registerWebhook
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterWebhookRequest'
+            example:
+              url: "https://merchant.example/webhooks/coinflow"
+              enabled_events:
+                - checkout.session.completed
+                - payout.completed
+                - payout.failed
+              description: "Production webhook"
+      responses:
+        "201":
+          description: Webhook endpoint registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointWithSecret'
+              example:
+                id: "we_4d5e6f7a8b9c0d1e"
+                object: webhook_endpoint
+                url: "https://merchant.example/webhooks/coinflow"
+                enabled_events:
+                  - checkout.session.completed
+                  - payout.completed
+                  - payout.failed
+                description: "Production webhook"
+                status: enabled
+                created_at: "2026-06-10T12:00:00Z"
+                signing_secret: "whsec_3f8a1c2b9d4e5f6a7b8c9d0e1f2a3b4c"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+    get:
+      tags: [Webhooks]
+      summary: List webhook endpoints
+      operationId: listWebhooks
+      responses:
+        "200":
+          description: A list of webhook endpoints.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointList'
+              example:
+                data:
+                  - id: "we_4d5e6f7a8b9c0d1e"
+                    object: webhook_endpoint
+                    url: "https://merchant.example/webhooks/coinflow"
+                    enabled_events:
+                      - checkout.session.completed
+                      - payout.completed
+                    status: enabled
+                    created_at: "2026-06-10T12:00:00Z"
+                has_more: false
+                next_cursor: null
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/webhooks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/WebhookId'
+    delete:
+      tags: [Webhooks]
+      summary: Remove a webhook endpoint
+      operationId: deleteWebhook
+      responses:
+        "204":
+          description: Webhook endpoint deleted.
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        API key issued from the Coinflow dashboard. Sandbox keys are
+        prefixed `sk_test_`, live keys `sk_live_`.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+      description: |
+        A unique key to make this POST request idempotent. Replaying the
+        same key with the same body returns the original response;
+        replaying with a different body returns `409 idempotency_key_conflict`.
+    CheckoutSessionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "cs_3f2e1a0b9c8d7e6f"
+    PayoutId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "po_7a8b9c0d1e2f3a4b"
+    WebhookId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "we_4d5e6f7a8b9c0d1e"
+    PaginationLimit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    PaginationCursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid API key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: invalid_api_key
+              message: "The provided API key is not recognized"
+              doc_url: "https://docs.coinflow.cash/errors/invalid_api_key"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+    NotFound:
+      description: The requested resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: resource_not_found
+              message: "No payout found with id po_doesnotexist"
+              param: id
+              doc_url: "https://docs.coinflow.cash/errors/resource_not_found"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+    ValidationError:
+      description: The request failed schema validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: validation_error
+              message: "settlement.wallet_address: Wallet address is not valid for the specified chain"
+              param: "settlement.wallet_address"
+              doc_url: "https://docs.coinflow.cash/errors/validation_error"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+    InsufficientFunds:
+      description: The merchant's balance cannot cover the requested amount.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: insufficient_funds
+              message: "Insufficient USDC balance on solana to cover payout of 100000000"
+              param: amount
+              doc_url: "https://docs.coinflow.cash/errors/insufficient_funds"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+    QuoteExpired:
+      description: The referenced quote has expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: quote_expired
+              message: "Quote qte_1a2b3c4d5e6f7a8b has expired and must be re-requested"
+              param: quote_id
+              doc_url: "https://docs.coinflow.cash/errors/quote_expired"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+    UnsupportedCurrencyPair:
+      description: No conversion rate is available for the requested currency pair.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: unsupported_currency_pair
+              message: "No conversion rate available for GBP <-> USDC"
+              doc_url: "https://docs.coinflow.cash/errors/unsupported_currency_pair"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+    RateLimited:
+      description: Too many requests.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait before retrying.
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: rate_limit_exceeded
+              message: "Too many requests. Please retry after the window resets."
+              doc_url: "https://docs.coinflow.cash/errors/rate_limit_exceeded"
+              request_id: "req_8f3c2a1b9d4e4f5a"
+
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status, version, latency_ms, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+        latency_ms:
+          type: number
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO 8601 timestamp in UTC.
+      example: "2026-06-10T12:00:00Z"
+
+    Currency:
+      type: string
+      description: ISO 4217 fiat currency code or supported stablecoin.
+      enum: [USD, EUR, GBP, MXN, BRL, USDC, EUROE]
+
+    FiatCurrency:
+      type: string
+      enum: [USD, EUR, GBP, MXN, BRL]
+
+    CryptoCurrency:
+      type: string
+      enum: [USDC, EUROE]
+
+    Chain:
+      type: string
+      enum: [solana, ethereum, polygon]
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+          minimum: 0
+          description: Integer amount in the minor unit of `currency` (e.g. cents).
+        currency:
+          $ref: '#/components/schemas/Currency'
+
+    WalletAddress:
+      type: object
+      required: [chain, address]
+      properties:
+        chain:
+          $ref: '#/components/schemas/Chain'
+        address:
+          type: string
+          description: |
+            Solana addresses are base58 (32-44 chars). Ethereum/Polygon
+            addresses are `0x`-prefixed 40-character hex strings.
+          example: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+
+    PaginatedList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        has_more:
+          type: boolean
+        next_cursor:
+          type: ["string", "null"]
+
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, doc_url, request_id]
+          properties:
+            code:
+              type: string
+              enum:
+                - authentication_required
+                - invalid_api_key
+                - rate_limit_exceeded
+                - insufficient_funds
+                - invalid_wallet_address
+                - quote_expired
+                - unsupported_currency_pair
+                - kyc_required
+                - payout_failed
+                - idempotency_key_conflict
+                - validation_error
+                - resource_not_found
+                - internal_error
+            message:
+              type: string
+            param:
+              type: string
+              description: The request field that caused the error, if applicable.
+            doc_url:
+              type: string
+              format: uri
+            request_id:
+              type: string
+
+    # ---- Checkout ----
+    Settlement:
+      type: object
+      required: [chain, currency, wallet_address]
+      properties:
+        chain:
+          $ref: '#/components/schemas/Chain'
+        currency:
+          type: string
+          enum: [USDC]
+        wallet_address:
+          type: string
+
+    CreateCheckoutSessionRequest:
+      type: object
+      required: [amount, currency, settlement, success_url, cancel_url]
+      properties:
+        amount:
+          type: integer
+          minimum: 0
+        currency:
+          $ref: '#/components/schemas/FiatCurrency'
+        settlement:
+          $ref: '#/components/schemas/Settlement'
+        customer_email:
+          type: string
+          format: email
+        success_url:
+          type: string
+          format: uri
+        cancel_url:
+          type: string
+          format: uri
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+
+    CheckoutSession:
+      type: object
+      required:
+        - id
+        - object
+        - status
+        - amount
+        - currency
+        - settlement
+        - hosted_checkout_url
+        - success_url
+        - cancel_url
+        - metadata
+        - created_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          example: "cs_3f2e1a0b9c8d7e6f"
+        object:
+          type: string
+          enum: [checkout.session]
+        status:
+          type: string
+          enum: [requires_payment, processing, completed, expired, canceled]
+        amount:
+          type: integer
+        currency:
+          $ref: '#/components/schemas/FiatCurrency'
+        settlement:
+          $ref: '#/components/schemas/Settlement'
+        customer_email:
+          type: string
+          format: email
+        hosted_checkout_url:
+          type: string
+          format: uri
+        success_url:
+          type: string
+          format: uri
+        cancel_url:
+          type: string
+          format: uri
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    # ---- Payouts ----
+    BankDestination:
+      type: object
+      required: [type, account_holder_name, country]
+      properties:
+        type:
+          type: string
+          enum: [bank_account]
+        account_holder_name:
+          type: string
+        iban:
+          type: string
+        account_number:
+          type: string
+        routing_number:
+          type: string
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+
+    CardDestination:
+      type: object
+      required: [type, card_token]
+      properties:
+        type:
+          type: string
+          enum: [debit_card]
+        card_token:
+          type: string
+
+    PayoutDestination:
+      oneOf:
+        - $ref: '#/components/schemas/BankDestination'
+        - $ref: '#/components/schemas/CardDestination'
+      discriminator:
+        propertyName: type
+        mapping:
+          bank_account: '#/components/schemas/BankDestination'
+          debit_card: '#/components/schemas/CardDestination'
+
+    CreatePayoutRequest:
+      type: object
+      required: [amount, source_currency, source_chain, destination_currency, destination]
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+        source_currency:
+          $ref: '#/components/schemas/CryptoCurrency'
+        source_chain:
+          $ref: '#/components/schemas/Chain'
+        destination_currency:
+          $ref: '#/components/schemas/FiatCurrency'
+        destination:
+          $ref: '#/components/schemas/PayoutDestination'
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+
+    Payout:
+      type: object
+      required:
+        - id
+        - object
+        - status
+        - amount
+        - source_currency
+        - source_chain
+        - destination_currency
+        - destination
+        - metadata
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          example: "po_7a8b9c0d1e2f3a4b"
+        object:
+          type: string
+          enum: [payout]
+        status:
+          type: string
+          enum: [pending, processing, completed, failed, returned]
+        amount:
+          type: integer
+        source_currency:
+          $ref: '#/components/schemas/CryptoCurrency'
+        source_chain:
+          $ref: '#/components/schemas/Chain'
+        destination_currency:
+          $ref: '#/components/schemas/FiatCurrency'
+        destination:
+          $ref: '#/components/schemas/PayoutDestination'
+        failure_code:
+          type: string
+        failure_message:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    PayoutList:
+      allOf:
+        - $ref: '#/components/schemas/PaginatedList'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Payout'
+
+    # ---- Onramp / Offramp ----
+    OnrampQuoteRequest:
+      type: object
+      required: [source_amount, source_currency, destination_currency, destination_chain]
+      properties:
+        source_amount:
+          type: integer
+          minimum: 1
+        source_currency:
+          $ref: '#/components/schemas/FiatCurrency'
+        destination_currency:
+          $ref: '#/components/schemas/CryptoCurrency'
+        destination_chain:
+          $ref: '#/components/schemas/Chain'
+
+    OfframpQuoteRequest:
+      type: object
+      required: [source_amount, source_currency, source_chain, destination_currency]
+      properties:
+        source_amount:
+          type: integer
+          minimum: 1
+        source_currency:
+          $ref: '#/components/schemas/CryptoCurrency'
+        source_chain:
+          $ref: '#/components/schemas/Chain'
+        destination_currency:
+          $ref: '#/components/schemas/FiatCurrency'
+
+    Quote:
+      type: object
+      required:
+        - id
+        - object
+        - type
+        - source_amount
+        - source_currency
+        - destination_amount
+        - destination_currency
+        - exchange_rate
+        - fee_amount
+        - fee_currency
+        - expires_at
+        - created_at
+      properties:
+        id:
+          type: string
+          example: "qte_1a2b3c4d5e6f7a8b"
+        object:
+          type: string
+          enum: [quote]
+        type:
+          type: string
+          enum: [onramp, offramp]
+        source_amount:
+          type: integer
+        source_currency:
+          type: string
+        destination_amount:
+          type: integer
+        destination_currency:
+          type: string
+        exchange_rate:
+          type: number
+        fee_amount:
+          type: integer
+        fee_currency:
+          type: string
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    OnrampExecuteRequest:
+      type: object
+      required: [quote_id, destination_wallet, payment_method]
+      properties:
+        quote_id:
+          type: string
+        destination_wallet:
+          $ref: '#/components/schemas/WalletAddress'
+        payment_method:
+          type: object
+          required: [type, token]
+          properties:
+            type:
+              type: string
+              enum: [card, bank_account]
+            token:
+              type: string
+
+    OfframpExecuteRequest:
+      type: object
+      required: [quote_id, source_wallet, destination]
+      properties:
+        quote_id:
+          type: string
+        source_wallet:
+          $ref: '#/components/schemas/WalletAddress'
+        destination:
+          type: object
+          required: [type, token]
+          properties:
+            type:
+              type: string
+              enum: [bank_account, debit_card]
+            token:
+              type: string
+
+    RampOrder:
+      type: object
+      required:
+        - id
+        - object
+        - status
+        - quote_id
+        - source_amount
+        - source_currency
+        - destination_amount
+        - destination_currency
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          example: "ord_2b3c4d5e6f7a8b9c"
+        object:
+          type: string
+          enum: [onramp_order, offramp_order]
+        status:
+          type: string
+          enum: [pending, processing, completed, failed, expired]
+        quote_id:
+          type: string
+        source_amount:
+          type: integer
+        source_currency:
+          type: string
+        destination_amount:
+          type: integer
+        destination_currency:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    # ---- Webhooks ----
+    WebhookEventType:
+      type: string
+      enum:
+        - checkout.session.completed
+        - checkout.session.expired
+        - payout.initiated
+        - payout.completed
+        - payout.failed
+        - onramp.quote.expired
+        - onramp.completed
+        - offramp.completed
+
+    RegisterWebhookRequest:
+      type: object
+      required: [url, enabled_events]
+      properties:
+        url:
+          type: string
+          format: uri
+        enabled_events:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/WebhookEventType'
+        description:
+          type: string
+          maxLength: 200
+
+    WebhookEndpoint:
+      type: object
+      required: [id, object, url, enabled_events, status, created_at]
+      properties:
+        id:
+          type: string
+          example: "we_4d5e6f7a8b9c0d1e"
+        object:
+          type: string
+          enum: [webhook_endpoint]
+        url:
+          type: string
+          format: uri
+        enabled_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookEventType'
+        description:
+          type: string
+        status:
+          type: string
+          enum: [enabled, disabled]
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    WebhookEndpointWithSecret:
+      allOf:
+        - $ref: '#/components/schemas/WebhookEndpoint'
+        - type: object
+          required: [signing_secret]
+          properties:
+            signing_secret:
+              type: string
+              description: |
+                HMAC-SHA256 signing secret, returned only at creation time.
+                Used to verify the `Coinflow-Signature` header on delivered events.
+              example: "whsec_3f8a1c2b9d4e5f6a7b8c9d0e1f2a3b4c"
+
+    WebhookEndpointList:
+      allOf:
+        - $ref: '#/components/schemas/PaginatedList'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/WebhookEndpoint'
+
+    WebhookEvent:
+      type: object
+      required: [id, object, type, created_at, data]
+      properties:
+        id:
+          type: string
+          example: "evt_1a2b3c4d5e6f"
+        object:
+          type: string
+          enum: [event]
+        type:
+          $ref: '#/components/schemas/WebhookEventType'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        data:
+          type: object
+          description: The affected object (e.g. a CheckoutSession, Payout, or RampOrder).
